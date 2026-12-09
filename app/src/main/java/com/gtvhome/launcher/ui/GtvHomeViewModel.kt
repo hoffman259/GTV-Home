@@ -1,0 +1,329 @@
+package com.gtvhome.launcher.ui
+
+import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.provider.Settings
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.gtvhome.launcher.data.AppInfo
+import com.gtvhome.launcher.data.AppRepository
+import com.gtvhome.launcher.data.LauncherSettings
+import com.gtvhome.launcher.data.NationalParkPhoto
+import com.gtvhome.launcher.data.NationalParkPhotos
+import com.gtvhome.launcher.data.PreferencesManager
+import com.gtvhome.launcher.data.TileStyle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+class GtvHomeViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val appRepository = AppRepository(application)
+    private val prefsManager = PreferencesManager(application)
+
+    private val _allApps = MutableStateFlow<List<AppInfo>>(emptyList())
+    val allApps: StateFlow<List<AppInfo>> = _allApps.asStateFlow()
+
+    val settings: StateFlow<LauncherSettings> = prefsManager.settingsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = LauncherSettings()
+    )
+
+    val visibleApps: StateFlow<List<AppInfo>> = combine(_allApps, settings) { apps, cfg ->
+        val filtered = apps.filter { app ->
+            !cfg.hiddenPackages.contains(app.packageName) &&
+                (!cfg.streamingOnly || app.isStreamingService)
+        }
+        if (cfg.customOrder.isEmpty()) {
+            filtered
+        } else {
+            val orderIndex = cfg.customOrder.withIndex().associate { it.value to it.index }
+            filtered.sortedWith(
+                compareBy<AppInfo> { orderIndex[it.packageName] ?: Int.MAX_VALUE }
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList()
+    )
+
+    private var playlist: List<NationalParkPhoto> = NationalParkPhotos.all.shuffled()
+    private val _photoIndex = MutableStateFlow(0)
+
+    val currentPhoto: StateFlow<NationalParkPhoto> = _photoIndex.map { idx ->
+        playlist[idx.mod(playlist.size)]
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = playlist.first()
+    )
+
+    val nextPhoto: StateFlow<NationalParkPhoto> = _photoIndex.map { idx ->
+        playlist[(idx + 1).mod(playlist.size)]
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = playlist[1.mod(playlist.size)]
+    )
+
+    private val _showSettings = MutableStateFlow(false)
+    val showSettings: StateFlow<Boolean> = _showSettings.asStateFlow()
+
+    private val _showManageApps = MutableStateFlow(false)
+    val showManageApps: StateFlow<Boolean> = _showManageApps.asStateFlow()
+
+    private val _contextMenuApp = MutableStateFlow<AppInfo?>(null)
+    val contextMenuApp: StateFlow<AppInfo?> = _contextMenuApp.asStateFlow()
+
+    private var slideshowJob: Job? = null
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshApps()
+        }
+    }
+
+    init {
+        refreshApps()
+        registerPackageReceiver()
+        observeShuffleSetting()
+        observeSlideshowInterval()
+    }
+
+    private fun registerPackageReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        getApplication<Application>().registerReceiver(packageReceiver, filter)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        runCatching { getApplication<Application>().unregisterReceiver(packageReceiver) }
+    }
+
+    fun refreshApps() {
+        viewModelScope.launch {
+            _allApps.value = appRepository.loadInstalledApps()
+        }
+    }
+
+    private fun observeShuffleSetting() {
+        viewModelScope.launch {
+            settings.map { it.shufflePhotos }
+                .distinctUntilChanged()
+                .collect { shuffle ->
+                    val current = playlist[_photoIndex.value.mod(playlist.size)]
+                    playlist = if (shuffle) {
+                        val rest = NationalParkPhotos.all.filter { it != current }.shuffled()
+                        listOf(current) + rest
+                    } else {
+                        NationalParkPhotos.all
+                    }
+                    _photoIndex.value = playlist.indexOf(current).coerceAtLeast(0)
+                }
+        }
+    }
+
+    private fun observeSlideshowInterval() {
+        viewModelScope.launch {
+            settings.map { it.slideshowIntervalSeconds }
+                .distinctUntilChanged()
+                .collect { intervalSec ->
+                    restartSlideshowTimer(intervalSec)
+                }
+        }
+    }
+
+    private fun restartSlideshowTimer(intervalSeconds: Int) {
+        slideshowJob?.cancel()
+        slideshowJob = viewModelScope.launch {
+            while (true) {
+                delay(intervalSeconds * 1000L)
+                _photoIndex.value = (_photoIndex.value + 1).mod(playlist.size)
+            }
+        }
+    }
+
+    fun advancePhoto() {
+        _photoIndex.value = (_photoIndex.value + 1).mod(playlist.size)
+        restartSlideshowTimer(settings.value.slideshowIntervalSeconds)
+    }
+
+    fun previousPhoto() {
+        _photoIndex.value = (_photoIndex.value - 1).mod(playlist.size)
+        restartSlideshowTimer(settings.value.slideshowIntervalSeconds)
+    }
+
+    fun increaseButtonSize() {
+        viewModelScope.launch {
+            val next = ((settings.value.buttonScale + PreferencesManager.SCALE_STEP) * 10f).roundToInt() / 10f
+            prefsManager.setButtonScale(next)
+        }
+    }
+
+    fun decreaseButtonSize() {
+        viewModelScope.launch {
+            val next = ((settings.value.buttonScale - PreferencesManager.SCALE_STEP) * 10f).roundToInt() / 10f
+            prefsManager.setButtonScale(next)
+        }
+    }
+
+    fun toggleTileStyle() {
+        viewModelScope.launch {
+            val next = if (settings.value.tileStyle == TileStyle.BANNER) TileStyle.SQUARE else TileStyle.BANNER
+            prefsManager.setTileStyle(next)
+        }
+    }
+
+    fun nextSlideshowInterval() {
+        viewModelScope.launch {
+            val presets = PreferencesManager.INTERVAL_PRESETS
+            val current = settings.value.slideshowIntervalSeconds
+            val idx = presets.indexOfFirst { it >= current }.let { if (it == -1) presets.lastIndex else it }
+            val nextIdx = (idx + 1).coerceAtMost(presets.lastIndex)
+            prefsManager.setSlideshowIntervalSeconds(presets[nextIdx])
+        }
+    }
+
+    fun previousSlideshowInterval() {
+        viewModelScope.launch {
+            val presets = PreferencesManager.INTERVAL_PRESETS
+            val current = settings.value.slideshowIntervalSeconds
+            val idx = presets.indexOfLast { it <= current }.let { if (it == -1) 0 else it }
+            val prevIdx = (idx - 1).coerceAtLeast(0)
+            prefsManager.setSlideshowIntervalSeconds(presets[prevIdx])
+        }
+    }
+
+    fun increaseDimness() {
+        viewModelScope.launch {
+            prefsManager.setBackgroundDimPercent(settings.value.backgroundDimPercent + 5)
+        }
+    }
+
+    fun decreaseDimness() {
+        viewModelScope.launch {
+            prefsManager.setBackgroundDimPercent(settings.value.backgroundDimPercent - 5)
+        }
+    }
+
+    fun setShufflePhotos(enabled: Boolean) {
+        viewModelScope.launch { prefsManager.setShufflePhotos(enabled) }
+    }
+
+    fun setShowParkCaption(enabled: Boolean) {
+        viewModelScope.launch { prefsManager.setShowParkCaption(enabled) }
+    }
+
+    fun setShowAppLabels(enabled: Boolean) {
+        viewModelScope.launch { prefsManager.setShowAppLabels(enabled) }
+    }
+
+    fun setStreamingOnly(enabled: Boolean) {
+        viewModelScope.launch { prefsManager.setStreamingOnly(enabled) }
+    }
+
+    fun setAppHidden(packageName: String, hidden: Boolean) {
+        viewModelScope.launch { prefsManager.setAppHidden(packageName, hidden) }
+    }
+
+    fun moveApp(packageName: String, delta: Int) {
+        viewModelScope.launch {
+            val currentList = visibleApps.value.map { it.packageName }.toMutableList()
+            val index = currentList.indexOf(packageName)
+            if (index == -1) return@launch
+            val target = (index + delta).coerceIn(0, currentList.lastIndex)
+            if (target == index) return@launch
+            val item = currentList.removeAt(index)
+            currentList.add(target, item)
+            prefsManager.setCustomOrder(currentList)
+        }
+    }
+
+    fun resetAppOrder() {
+        viewModelScope.launch { prefsManager.setCustomOrder(emptyList()) }
+    }
+
+    fun openSettings() {
+        _contextMenuApp.value = null
+        _showManageApps.value = false
+        _showSettings.value = true
+    }
+
+    fun closeSettings() {
+        _showSettings.value = false
+    }
+
+    fun openManageApps() {
+        _showSettings.value = false
+        _contextMenuApp.value = null
+        _showManageApps.value = true
+    }
+
+    fun closeManageApps() {
+        _showManageApps.value = false
+    }
+
+    fun openContextMenu(app: AppInfo) {
+        _contextMenuApp.value = app
+    }
+
+    fun closeContextMenu() {
+        _contextMenuApp.value = null
+    }
+
+    fun launchApp(context: Context, app: AppInfo) {
+        runCatching {
+            val intent = Intent(app.launchIntent).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun openAppInfo(context: Context, packageName: String) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun openDefaultHomeSettings(context: Context) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            runCatching {
+                val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(fallback)
+            }
+        }
+    }
+}

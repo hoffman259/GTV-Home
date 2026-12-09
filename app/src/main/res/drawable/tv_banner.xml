@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Deep alpine twilight gradient -->
+    <path android:pathData="M0,0 H320 V180 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="320"
+                android:endY="180"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#0F172A" android:offset="0.0" />
+                <item android:color="#1E3A5F" android:offset="0.55" />
+                <item android:color="#0C4A6E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Distant mountain silhouette -->
+    <path
+        android:fillColor="#1E293B"
+        android:fillAlpha="0.65"
+        android:pathData="M0,180 L0,126 L56,82 L112,118 L184,68 L252,112 L320,76 L320,180 Z" />
+
+    <!-- Foreground mountain ridge -->
+    <path
+        android:fillColor="#0B1220"
+        android:fillAlpha="0.88"
+        android:pathData="M0,180 L0,148 L74,108 L138,142 L214,96 L282,138 L320,118 L320,180 Z" />
+
+    <!-- Stylized 2x2 grid emblem -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M114,54 H134 A5,5 0 0,1 139,59 V75 A5,5 0 0,1 134,80 H114 A5,5 0 0,1 109,75 V59 A5,5 0 0,1 114,54 Z" />
+    <path
+        android:fillColor="#E0F2FE"
+        android:fillAlpha="0.92"
+        android:pathData="M148,54 H168 A5,5 0 0,1 173,59 V75 A5,5 0 0,1 168,80 H148 A5,5 0 0,1 143,75 V59 A5,5 0 0,1 148,54 Z" />
+    <path
+        android:fillColor="#E0F2FE"
+        android:fillAlpha="0.72"
+        android:pathData="M114,88 H134 A5,5 0 0,1 139,93 V109 A5,5 0 0,1 134,114 H114 A5,5 0 0,1 109,109 V93 A5,5 0 0,1 114,88 Z" />
+    <path
+        android:fillColor="#7DD3FC"
+        android:fillAlpha="0.85"
+        android:pathData="M148,88 H168 A5,5 0 0,1 173,93 V109 A5,5 0 0,1 168,114 H148 A5,5 0 0,1 143,109 V93 A5,5 0 0,1 148,88 Z" />
+
+    <!-- Accent play triangle in top-left tile -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M121,61 L130,67 L121,73 Z" />
+
+    <!-- Subtle highlight line -->
+    <path
+        android:fillColor="#38BDF8"
+        android:fillAlpha="0.8"
+        android:pathData="M188,76 H216 V80 H188 Z" />
+    <path
+        android:fillColor="#F8FAFC"
+        android:fillAlpha="0.95"
+        android:pathData="M188,88 H234 V93 H188 Z" />
+</vector>

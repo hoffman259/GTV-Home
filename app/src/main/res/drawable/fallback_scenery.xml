@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="1920dp"
+    android:height="1080dp"
+    android:viewportWidth="1920"
+    android:viewportHeight="1080">
+
+    <!-- Golden hour twilight sky gradient -->
+    <path android:pathData="M0,0 H1920 V1080 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="960"
+                android:endY="1080"
+                android:startX="960"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#0B132B" android:offset="0.0" />
+                <item android:color="#1C2541" android:offset="0.35" />
+                <item android:color="#3A506B" android:offset="0.62" />
+                <item android:color="#7C5E4B" android:offset="0.82" />
+                <item android:color="#1B263B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Far sierra range -->
+    <path
+        android:fillColor="#23314B"
+        android:pathData="M0,1080 L0,690 L240,520 L480,610 L760,420 L1080,580 L1380,450 L1660,570 L1920,490 L1920,1080 Z" />
+
+    <!-- Mid alpine peaks -->
+    <path
+        android:fillColor="#162033"
+        android:pathData="M0,1080 L0,780 L320,620 L620,740 L940,560 L1280,720 L1580,590 L1920,730 L1920,1080 Z" />
+
+    <!-- Foreground valley silhouette -->
+    <path
+        android:fillColor="#0D1422"
+        android:pathData="M0,1080 L0,880 L410,790 L860,890 L1340,770 L1760,860 L1920,820 L1920,1080 Z" />
+</vector>
