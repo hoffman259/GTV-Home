@@ -3,6 +3,7 @@ package com.gtvhome.launcher.ui
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -31,6 +33,7 @@ fun BackgroundSlideshow(
     nextPhoto: NationalParkPhoto,
     intervalSeconds: Int,
     dimPercent: Int,
+    isViewingPhoto: Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -90,19 +93,26 @@ fun BackgroundSlideshow(
             )
         }
 
-        // Subtle atmospheric gradient scrim so tiles and top bar stay crisp against bright skies/snow
-        val baseDim = (dimPercent / 100f).coerceIn(0f, 0.75f)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = (baseDim * 0.85f + 0.12f).coerceAtMost(0.85f)),
-                        0.28f to Color.Black.copy(alpha = baseDim * 0.55f),
-                        0.65f to Color.Black.copy(alpha = (baseDim * 0.90f).coerceAtMost(0.80f)),
-                        1.0f to Color.Black.copy(alpha = (baseDim + 0.18f).coerceAtMost(0.90f))
-                    )
-                )
+        // Smoothly lift the dark scrim to 0% when viewing the National Park photo by itself
+        val scrimMultiplier by animateFloatAsState(
+            targetValue = if (isViewingPhoto) 0f else 1f,
+            animationSpec = tween(durationMillis = 380),
+            label = "scrim_photo_view"
         )
+        val baseDim = (dimPercent / 100f).coerceIn(0f, 0.75f) * scrimMultiplier
+        if (scrimMultiplier > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = (baseDim * 0.85f + 0.12f * scrimMultiplier).coerceAtMost(0.85f)),
+                            0.28f to Color.Black.copy(alpha = baseDim * 0.55f),
+                            0.65f to Color.Black.copy(alpha = (baseDim * 0.90f).coerceAtMost(0.80f)),
+                            1.0f to Color.Black.copy(alpha = (baseDim + 0.18f * scrimMultiplier).coerceAtMost(0.90f))
+                        )
+                    )
+            )
+        }
     }
 }

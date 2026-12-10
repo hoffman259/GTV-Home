@@ -24,10 +24,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -123,27 +125,33 @@ fun AppGrid(
         }
     }
 
-    val baseMinWidth = when (tileStyle) {
-        TileStyle.BANNER -> 178.dp
+    // Strictly linear proportional tile sizing: e.g. 100%=180dp, 90%=162dp, 80%=144dp, 70%=126dp
+    val baseTileWidth = when (tileStyle) {
+        TileStyle.BANNER -> 180.dp
         TileStyle.SQUARE -> 132.dp
     }
-    val targetMinWidth = (baseMinWidth * buttonScale).coerceIn(82.dp, 320.dp)
-    val spacing = (18.dp * buttonScale).coerceIn(12.dp, 26.dp)
-    val horizontalPadding = 44.dp
+    val exactTileWidth = baseTileWidth * buttonScale
+    val spacing = 16.dp
+    val horizontalMargin = 44.dp
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val usableWidth = (maxWidth - horizontalPadding * 2).coerceAtLeast(targetMinWidth)
-        val columnsCount = ((usableWidth + spacing) / (targetMinWidth + spacing))
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val usableWidth = (maxWidth - horizontalMargin * 2).coerceAtLeast(exactTileWidth)
+        val columnsCount = ((usableWidth + spacing) / (exactTileWidth + spacing))
             .toInt()
             .coerceAtLeast(1)
+        val gridWidth = (exactTileWidth * columnsCount + spacing * (columnsCount - 1))
+            .coerceAtMost(usableWidth)
 
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(columnsCount),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .width(gridWidth)
+                .fillMaxHeight(),
             contentPadding = PaddingValues(
-                start = horizontalPadding,
-                end = horizontalPadding,
                 top = 12.dp,
                 bottom = 52.dp
             ),

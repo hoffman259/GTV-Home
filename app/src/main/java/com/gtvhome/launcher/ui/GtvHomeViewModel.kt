@@ -11,11 +11,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gtvhome.launcher.data.AppInfo
 import com.gtvhome.launcher.data.AppRepository
+import com.gtvhome.launcher.data.AppUpdater
 import com.gtvhome.launcher.data.LauncherSettings
 import com.gtvhome.launcher.data.NationalParkPhoto
 import com.gtvhome.launcher.data.NationalParkPhotos
 import com.gtvhome.launcher.data.PreferencesManager
 import com.gtvhome.launcher.data.TileStyle
+import com.gtvhome.launcher.data.UpdateState
 import com.gtvhome.launcher.service.LauncherOverrideService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -34,6 +36,7 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
 
     private val appRepository = AppRepository(application)
     private val prefsManager = PreferencesManager(application)
+    private val appUpdater = AppUpdater(application)
 
     private val _allApps = MutableStateFlow<List<AppInfo>>(emptyList())
     val allApps: StateFlow<List<AppInfo>> = _allApps.asStateFlow()
@@ -94,14 +97,23 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
     private val _movingPackageName = MutableStateFlow<String?>(null)
     val movingPackageName: StateFlow<String?> = _movingPackageName.asStateFlow()
 
+    private val _isViewingPhoto = MutableStateFlow(false)
+    val isViewingPhoto: StateFlow<Boolean> = _isViewingPhoto.asStateFlow()
+
     private val _lastFocusedPackageName = MutableStateFlow<String?>(null)
     val lastFocusedPackageName: StateFlow<String?> = _lastFocusedPackageName.asStateFlow()
 
     private val _focusRestoreTick = MutableStateFlow(0)
     val focusRestoreTick: StateFlow<Int> = _focusRestoreTick.asStateFlow()
 
+    private val _settingsFocusTick = MutableStateFlow(0)
+    val settingsFocusTick: StateFlow<Int> = _settingsFocusTick.asStateFlow()
+
     private val _overrideServiceActive = MutableStateFlow(false)
     val overrideServiceActive: StateFlow<Boolean> = _overrideServiceActive.asStateFlow()
+
+    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
     private var slideshowJob: Job? = null
 
@@ -145,6 +157,16 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
     fun refreshSystemStatus() {
         val app = getApplication<Application>()
         _overrideServiceActive.value = LauncherOverrideService.isAccessibilityServiceEnabled(app)
+    }
+
+    fun onActivityResumed() {
+        refreshApps()
+        refreshSystemStatus()
+        if (_showSettings.value) {
+            _settingsFocusTick.value = _settingsFocusTick.value + 1
+        } else if (!_showManageApps.value && _contextMenuApp.value == null && !_isViewingPhoto.value) {
+            _focusRestoreTick.value = _focusRestoreTick.value + 1
+        }
     }
 
     private fun observeOverrideSetting() {
@@ -197,6 +219,15 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
     fun advancePhoto() {
         _photoIndex.value = (_photoIndex.value + 1).mod(playlist.size)
         restartSlideshowTimer(settings.value.slideshowIntervalSeconds)
+    }
+
+    fun setViewingPhoto(viewing: Boolean) {
+        _isViewingPhoto.value = viewing
+    }
+
+    fun exitPhotoView() {
+        _isViewingPhoto.value = false
+        requestRestoreFocus()
     }
 
     fun increaseButtonSize() {
@@ -291,6 +322,40 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun handleUpdateAction() {
+        when (val current = _updateState.value) {
+            is UpdateState.Checking, is UpdateState.Downloading -> return
+            is UpdateState.ReadyToInstall -> {
+                runCatching { appUpdater.launchInstaller(current.apkFile) }
+                    .onFailure { _updateState.value = UpdateState.Error(it.message ?: "Installer error") }
+            }
+            is UpdateState.Available -> {
+                viewModelScope.launch {
+                    _updateState.value = UpdateState.Downloading(current.latestVersion, 0)
+                    val result = appUpdater.downloadApk(
+                        latestVersion = current.latestVersion,
+                        downloadUrl = current.downloadUrl,
+                        onProgress = { pct ->
+                            _updateState.value = UpdateState.Downloading(current.latestVersion, pct)
+                        }
+                    )
+                    result.onSuccess { file ->
+                        _updateState.value = UpdateState.ReadyToInstall(current.latestVersion, file)
+                        runCatching { appUpdater.launchInstaller(file) }
+                    }.onFailure { err ->
+                        _updateState.value = UpdateState.Error(err.message ?: "Download failed")
+                    }
+                }
+            }
+            else -> {
+                viewModelScope.launch {
+                    _updateState.value = UpdateState.Checking
+                    _updateState.value = appUpdater.checkForUpdate()
+                }
+            }
+        }
+    }
+
     fun setAppHidden(packageName: String, hidden: Boolean) {
         viewModelScope.launch { prefsManager.setAppHidden(packageName, hidden) }
     }
@@ -299,6 +364,7 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
         _contextMenuApp.value = null
         _showSettings.value = false
         _showManageApps.value = false
+        _isViewingPhoto.value = false
         _lastFocusedPackageName.value = packageName
         _movingPackageName.value = packageName
         requestRestoreFocus()
@@ -327,6 +393,7 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onAppFocused(packageName: String) {
+        _isViewingPhoto.value = false
         _lastFocusedPackageName.value = packageName
     }
 
@@ -340,6 +407,7 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
         _movingPackageName.value = null
         _contextMenuApp.value = null
         _showManageApps.value = false
+        _isViewingPhoto.value = false
         refreshSystemStatus()
         _showSettings.value = true
     }
@@ -362,6 +430,7 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
 
     fun openContextMenu(app: AppInfo) {
         _movingPackageName.value = null
+        _isViewingPhoto.value = false
         _lastFocusedPackageName.value = app.packageName
         _contextMenuApp.value = app
     }

@@ -39,9 +39,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -49,14 +51,20 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gtvhome.launcher.BuildConfig
 import com.gtvhome.launcher.data.LauncherSettings
 import com.gtvhome.launcher.data.PreferencesManager
+import com.gtvhome.launcher.data.UpdateState
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SettingsDrawer(
     settings: LauncherSettings,
     overrideServiceActive: Boolean,
+    updateState: UpdateState,
+    focusTick: Int,
     onDecreaseSize: () -> Unit,
     onIncreaseSize: () -> Unit,
     onToggleTileStyle: () -> Unit,
@@ -74,11 +82,13 @@ fun SettingsDrawer(
     onToggleOverrideLauncher: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenDefaultHome: () -> Unit,
+    onUpdateAction: () -> Unit,
     onClose: () -> Unit
 ) {
     val firstFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(focusTick) {
+        delay(40)
         runCatching { firstFocusRequester.requestFocus() }
     }
 
@@ -95,7 +105,7 @@ fun SettingsDrawer(
     ) {
         Column(
             modifier = Modifier
-                .width(410.dp)
+                .width(420.dp)
                 .fillMaxHeight()
                 .background(Color(0xEB0B1220))
                 .border(
@@ -130,7 +140,12 @@ fun SettingsDrawer(
                 }
                 DrawerActionChip(
                     icon = Icons.Rounded.Close,
-                    onClick = onClose
+                    onClick = onClose,
+                    modifier = Modifier.focusProperties {
+                        up = FocusRequester.Cancel
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                    }
                 )
             }
 
@@ -254,6 +269,29 @@ fun SettingsDrawer(
                     onClick = onOpenDefaultHome
                 )
 
+                Spacer(modifier = Modifier.height(8.dp))
+                SectionHeader("UPDATES")
+
+                val (updateTitle, updateSubtitle) = when (updateState) {
+                    is UpdateState.Idle -> "Check for Updates" to "Current version v${BuildConfig.VERSION_NAME}"
+                    is UpdateState.Checking -> "Checking GitHub..." to "Current version v${BuildConfig.VERSION_NAME}"
+                    is UpdateState.UpToDate -> "Up to Date" to "v${updateState.currentVersion} is the latest release"
+                    is UpdateState.Available -> "Download Update v${updateState.latestVersion}" to "Press OK to download & install on TV"
+                    is UpdateState.Downloading -> "Downloading v${updateState.latestVersion}..." to "${updateState.progressPercent}% complete"
+                    is UpdateState.ReadyToInstall -> "Install Update v${updateState.latestVersion}" to "Press OK to open installer"
+                    is UpdateState.Error -> "Check for Updates" to updateState.message
+                }
+
+                ActionSettingRow(
+                    title = updateTitle,
+                    subtitle = updateSubtitle,
+                    icon = Icons.Rounded.Refresh,
+                    onClick = onUpdateAction,
+                    modifier = Modifier.focusProperties {
+                        down = FocusRequester.Cancel
+                    }
+                )
+
                 Spacer(modifier = Modifier.height(12.dp))
             }
         }
@@ -272,6 +310,7 @@ private fun SectionHeader(title: String) {
     )
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun StepperSettingRow(
     title: String,
@@ -297,6 +336,10 @@ private fun StepperSettingRow(
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
             .border(BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor), RoundedCornerShape(12.dp))
+            .focusProperties {
+                left = FocusRequester.Cancel
+                right = FocusRequester.Cancel
+            }
             .onPreviewKeyEvent { keyEvent ->
                 val native = keyEvent.nativeKeyEvent
                 if (native.action == KeyEvent.ACTION_DOWN) {
@@ -357,6 +400,7 @@ private fun StepperSettingRow(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ToggleSettingRow(
     title: String,
@@ -380,6 +424,10 @@ private fun ToggleSettingRow(
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
             .border(BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor), RoundedCornerShape(12.dp))
+            .focusProperties {
+                left = FocusRequester.Cancel
+                right = FocusRequester.Cancel
+            }
             .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -401,12 +449,14 @@ private fun ToggleSettingRow(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ActionSettingRow(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -420,11 +470,15 @@ private fun ActionSettingRow(
     )
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
             .border(BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor), RoundedCornerShape(12.dp))
+            .focusProperties {
+                left = FocusRequester.Cancel
+                right = FocusRequester.Cancel
+            }
             .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -456,12 +510,13 @@ private fun ActionSettingRow(
 @Composable
 private fun DrawerActionChip(
     icon: ImageVector,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(34.dp)
             .clip(RoundedCornerShape(17.dp))
             .background(if (isFocused) Color.White else Color.White.copy(alpha = 0.10f))

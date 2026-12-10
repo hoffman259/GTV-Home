@@ -1,7 +1,9 @@
 package com.gtvhome.launcher.ui
 
+import android.view.KeyEvent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Settings
@@ -29,9 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,6 +52,10 @@ import java.util.Locale
 fun TopBar(
     currentPhoto: NationalParkPhoto,
     showParkCaption: Boolean,
+    isViewingPhoto: Boolean,
+    onPhotoFocusChanged: (Boolean) -> Unit,
+    onExitPhotoView: () -> Unit,
+    onNextPhoto: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -58,6 +68,12 @@ fun TopBar(
         }
     }
 
+    val rightSideAlpha by animateFloatAsState(
+        targetValue = if (isViewingPhoto) 0f else 1f,
+        animationSpec = tween(durationMillis = 320),
+        label = "topbar_right_alpha"
+    )
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -65,33 +81,21 @@ fun TopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: Optional subtle National Park location caption
+        // Left: Focusable National Park caption pill — focusing hides all icons to view photo unobstructed
         Box(modifier = Modifier.weight(1f)) {
             if (showParkCaption) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Place,
-                        contentDescription = null,
-                        tint = Color(0xFF7DD3FC).copy(alpha = 0.85f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = currentPhoto.caption,
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                ParkCaptionPill(
+                    caption = currentPhoto.caption,
+                    onFocusChanged = onPhotoFocusChanged,
+                    onDownPressed = onExitPhotoView,
+                    onClick = onNextPhoto
+                )
             }
         }
 
-        // Right: Minimal Clock + subtle Settings gear
+        // Right: Minimal Clock + subtle Settings gear (fades away during pure photo view)
         Row(
+            modifier = Modifier.alpha(rightSideAlpha),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -105,6 +109,67 @@ fun TopBar(
 
             SettingsGearButton(onClick = onOpenSettings)
         }
+    }
+}
+
+@Composable
+private fun ParkCaptionPill(
+    caption: String,
+    onFocusChanged: (Boolean) -> Unit,
+    onDownPressed: () -> Unit,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val bgColor by animateColorAsState(
+        if (isFocused) Color.Black.copy(alpha = 0.58f) else Color.Transparent,
+        label = "caption_bg"
+    )
+    val borderColor by animateColorAsState(
+        if (isFocused) Color.White.copy(alpha = 0.85f) else Color.Transparent,
+        label = "caption_border"
+    )
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(bgColor)
+            .border(BorderStroke(1.5.dp, borderColor), RoundedCornerShape(20.dp))
+            .onFocusChanged { state -> onFocusChanged(state.isFocused) }
+            .onPreviewKeyEvent { keyEvent ->
+                val native = keyEvent.nativeKeyEvent
+                if (isFocused && native.action == KeyEvent.ACTION_DOWN) {
+                    when (native.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            onDownPressed()
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+            .focusable(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Place,
+            contentDescription = null,
+            tint = Color(0xFF7DD3FC).copy(alpha = if (isFocused) 1f else 0.85f),
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            text = caption,
+            color = if (isFocused) Color.White else Color.White.copy(alpha = 0.72f),
+            fontSize = 13.sp,
+            fontWeight = if (isFocused) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

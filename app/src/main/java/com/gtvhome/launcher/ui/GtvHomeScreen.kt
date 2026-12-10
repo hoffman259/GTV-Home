@@ -3,6 +3,8 @@ package com.gtvhome.launcher.ui
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -18,8 +20,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun GtvHomeScreen(
     viewModel: GtvHomeViewModel
@@ -42,17 +49,28 @@ fun GtvHomeScreen(
     val showManageApps by viewModel.showManageApps.collectAsStateWithLifecycle()
     val contextMenuApp by viewModel.contextMenuApp.collectAsStateWithLifecycle()
     val movingPackageName by viewModel.movingPackageName.collectAsStateWithLifecycle()
+    val isViewingPhoto by viewModel.isViewingPhoto.collectAsStateWithLifecycle()
     val lastFocusedPackageName by viewModel.lastFocusedPackageName.collectAsStateWithLifecycle()
     val focusRestoreTick by viewModel.focusRestoreTick.collectAsStateWithLifecycle()
+    val settingsFocusTick by viewModel.settingsFocusTick.collectAsStateWithLifecycle()
     val overrideServiceActive by viewModel.overrideServiceActive.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
 
-    // Always intercept Back on the Home launcher: exit Move Mode or close overlays, otherwise stay on Home
+    val hasOverlay = showSettings || showManageApps || contextMenuApp != null
+    val gridAlpha by animateFloatAsState(
+        targetValue = if (isViewingPhoto && !hasOverlay) 0f else 1f,
+        animationSpec = tween(durationMillis = 340),
+        label = "grid_photo_view_alpha"
+    )
+
+    // Always intercept Back on the Home launcher: exit Move Mode / Photo View / Overlays, otherwise stay on Home
     BackHandler(enabled = true) {
         when {
             movingPackageName != null -> viewModel.finishMoveMode()
             contextMenuApp != null -> viewModel.closeContextMenu()
             showManageApps -> viewModel.closeManageApps()
             showSettings -> viewModel.closeSettings()
+            isViewingPhoto -> viewModel.exitPhotoView()
         }
     }
 
@@ -74,14 +92,26 @@ fun GtvHomeScreen(
             currentPhoto = currentPhoto,
             nextPhoto = nextPhoto,
             intervalSeconds = settings.slideshowIntervalSeconds,
-            dimPercent = settings.backgroundDimPercent
+            dimPercent = settings.backgroundDimPercent,
+            isViewingPhoto = isViewingPhoto && !hasOverlay
         )
 
         // 2. Foreground: Ultra-minimal Top Bar + Wrapping, Scrollable App Grid
-        Column(modifier = Modifier.fillMaxSize()) {
+        // Focus is completely blocked from entering here whenever an overlay (Settings/Dialog) is open
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusProperties {
+                    enter = { if (hasOverlay) FocusRequester.Cancel else FocusRequester.Default }
+                }
+        ) {
             TopBar(
                 currentPhoto = currentPhoto,
                 showParkCaption = settings.showParkCaption,
+                isViewingPhoto = isViewingPhoto && !hasOverlay,
+                onPhotoFocusChanged = viewModel::setViewingPhoto,
+                onExitPhotoView = viewModel::exitPhotoView,
+                onNextPhoto = viewModel::advancePhoto,
                 onOpenSettings = viewModel::openSettings
             )
 
@@ -98,7 +128,9 @@ fun GtvHomeScreen(
                 onAppLongClick = { app -> viewModel.openContextMenu(app) },
                 onMoveApp = viewModel::moveApp,
                 onFinishMoveMode = viewModel::finishMoveMode,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .alpha(gridAlpha)
             )
         }
 
@@ -137,6 +169,8 @@ fun GtvHomeScreen(
             SettingsDrawer(
                 settings = settings,
                 overrideServiceActive = overrideServiceActive,
+                updateState = updateState,
+                focusTick = settingsFocusTick,
                 onDecreaseSize = viewModel::decreaseButtonSize,
                 onIncreaseSize = viewModel::increaseButtonSize,
                 onToggleTileStyle = viewModel::toggleTileStyle,
@@ -154,6 +188,7 @@ fun GtvHomeScreen(
                 onToggleOverrideLauncher = { viewModel.toggleOverrideStockLauncher(context) },
                 onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings(context) },
                 onOpenDefaultHome = { viewModel.openDefaultHomeSettings(context) },
+                onUpdateAction = viewModel::handleUpdateAction,
                 onClose = viewModel::closeSettings
             )
         }
