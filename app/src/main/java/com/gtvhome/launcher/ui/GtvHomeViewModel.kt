@@ -16,6 +16,9 @@ import com.gtvhome.launcher.data.LauncherSettings
 import com.gtvhome.launcher.data.NationalParkPhoto
 import com.gtvhome.launcher.data.NationalParkPhotos
 import com.gtvhome.launcher.data.PreferencesManager
+import com.gtvhome.launcher.data.SeasonSyncItem
+import com.gtvhome.launcher.data.SeasonSyncRepository
+import com.gtvhome.launcher.data.ServiceHubData
 import com.gtvhome.launcher.data.TileStyle
 import com.gtvhome.launcher.data.UpdateState
 import com.gtvhome.launcher.service.LauncherOverrideService
@@ -37,6 +40,7 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
     private val appRepository = AppRepository(application)
     private val prefsManager = PreferencesManager(application)
     private val appUpdater = AppUpdater(application)
+    private val seasonSyncRepository = SeasonSyncRepository(application)
 
     private val _allApps = MutableStateFlow<List<AppInfo>>(emptyList())
     val allApps: StateFlow<List<AppInfo>> = _allApps.asStateFlow()
@@ -94,6 +98,9 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
     private val _contextMenuApp = MutableStateFlow<AppInfo?>(null)
     val contextMenuApp: StateFlow<AppInfo?> = _contextMenuApp.asStateFlow()
 
+    private val _activeServiceHub = MutableStateFlow<ServiceHubData?>(null)
+    val activeServiceHub: StateFlow<ServiceHubData?> = _activeServiceHub.asStateFlow()
+
     private val _movingPackageName = MutableStateFlow<String?>(null)
     val movingPackageName: StateFlow<String?> = _movingPackageName.asStateFlow()
 
@@ -126,6 +133,7 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
     init {
         refreshApps()
         refreshSystemStatus()
+        refreshSeasonSync()
         registerPackageReceiver()
         observeShuffleSetting()
         observeSlideshowInterval()
@@ -159,12 +167,27 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
         _overrideServiceActive.value = LauncherOverrideService.isAccessibilityServiceEnabled(app)
     }
 
+    fun refreshSeasonSync() {
+        viewModelScope.launch {
+            seasonSyncRepository.refreshLibrary()
+            // If a Service Hub is currently open, refresh its items in place
+            val currentHub = _activeServiceHub.value
+            if (currentHub != null) {
+                val updated = seasonSyncRepository.getServiceHubForApp(currentHub.app)
+                if (updated != null) {
+                    _activeServiceHub.value = updated
+                }
+            }
+        }
+    }
+
     fun onActivityResumed() {
         refreshApps()
         refreshSystemStatus()
+        refreshSeasonSync()
         if (_showSettings.value) {
             _settingsFocusTick.value = _settingsFocusTick.value + 1
-        } else if (!_showManageApps.value && _contextMenuApp.value == null && !_isViewingPhoto.value) {
+        } else if (!_showManageApps.value && _contextMenuApp.value == null && !_isViewingPhoto.value && _activeServiceHub.value == null) {
             _focusRestoreTick.value = _focusRestoreTick.value + 1
         }
     }
@@ -438,6 +461,27 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
     fun closeContextMenu() {
         _contextMenuApp.value = null
         requestRestoreFocus()
+    }
+
+    fun onAppTileClicked(context: Context, app: AppInfo) {
+        _lastFocusedPackageName.value = app.packageName
+        val hub = seasonSyncRepository.getServiceHubForApp(app)
+        if (hub != null && hub.hasAnyItems) {
+            _isViewingPhoto.value = false
+            _activeServiceHub.value = hub
+        } else {
+            launchApp(context, app)
+        }
+    }
+
+    fun closeServiceHub() {
+        _activeServiceHub.value = null
+        requestRestoreFocus()
+    }
+
+    fun launchSeasonSyncItem(item: SeasonSyncItem) {
+        val hub = _activeServiceHub.value ?: return
+        seasonSyncRepository.launchShowOrApp(hub.app, hub.serviceId, item)
     }
 
     fun launchApp(context: Context, app: AppInfo) {

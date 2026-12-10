@@ -2,6 +2,7 @@ package com.gtvhome.launcher.ui
 
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -9,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -48,6 +50,7 @@ fun GtvHomeScreen(
     val showSettings by viewModel.showSettings.collectAsStateWithLifecycle()
     val showManageApps by viewModel.showManageApps.collectAsStateWithLifecycle()
     val contextMenuApp by viewModel.contextMenuApp.collectAsStateWithLifecycle()
+    val activeServiceHub by viewModel.activeServiceHub.collectAsStateWithLifecycle()
     val movingPackageName by viewModel.movingPackageName.collectAsStateWithLifecycle()
     val isViewingPhoto by viewModel.isViewingPhoto.collectAsStateWithLifecycle()
     val lastFocusedPackageName by viewModel.lastFocusedPackageName.collectAsStateWithLifecycle()
@@ -58,18 +61,19 @@ fun GtvHomeScreen(
 
     val hasOverlay = showSettings || showManageApps || contextMenuApp != null
     val gridAlpha by animateFloatAsState(
-        targetValue = if (isViewingPhoto && !hasOverlay) 0f else 1f,
+        targetValue = if (isViewingPhoto && !hasOverlay && activeServiceHub == null) 0f else 1f,
         animationSpec = tween(durationMillis = 340),
         label = "grid_photo_view_alpha"
     )
 
-    // Always intercept Back on the Home launcher: exit Move Mode / Photo View / Overlays, otherwise stay on Home
+    // Always intercept Back on the Home launcher: close overlays / Service Hub / Photo View, otherwise stay on Home
     BackHandler(enabled = true) {
         when {
             movingPackageName != null -> viewModel.finishMoveMode()
             contextMenuApp != null -> viewModel.closeContextMenu()
             showManageApps -> viewModel.closeManageApps()
             showSettings -> viewModel.closeSettings()
+            activeServiceHub != null -> viewModel.closeServiceHub()
             isViewingPhoto -> viewModel.exitPhotoView()
         }
     }
@@ -93,45 +97,62 @@ fun GtvHomeScreen(
             nextPhoto = nextPhoto,
             intervalSeconds = settings.slideshowIntervalSeconds,
             dimPercent = settings.backgroundDimPercent,
-            isViewingPhoto = isViewingPhoto && !hasOverlay
+            isViewingPhoto = isViewingPhoto && !hasOverlay && activeServiceHub == null
         )
 
-        // 2. Foreground: Ultra-minimal Top Bar + Wrapping, Scrollable App Grid
-        // Focus is completely blocked from entering here whenever an overlay (Settings/Dialog) is open
-        Column(
+        // 2. Foreground: Either the main GTV Home App Grid OR the focused Streaming Service SeasonSync Hub
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .focusProperties {
                     enter = { if (hasOverlay) FocusRequester.Cancel else FocusRequester.Default }
                 }
         ) {
-            TopBar(
-                currentPhoto = currentPhoto,
-                showParkCaption = settings.showParkCaption,
-                isViewingPhoto = isViewingPhoto && !hasOverlay,
-                onPhotoFocusChanged = viewModel::setViewingPhoto,
-                onExitPhotoView = viewModel::exitPhotoView,
-                onNextPhoto = viewModel::advancePhoto,
-                onOpenSettings = viewModel::openSettings
-            )
+            AnimatedContent(
+                targetState = activeServiceHub,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(260)) togetherWith fadeOut(animationSpec = tween(200))
+                },
+                label = "home_vs_service_hub"
+            ) { hub ->
+                if (hub != null) {
+                    ServiceHubScreen(
+                        hubData = hub,
+                        onOpenServiceApp = { viewModel.launchApp(context, hub.app) },
+                        onSelectItem = { item -> viewModel.launchSeasonSyncItem(item) }
+                    )
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        TopBar(
+                            currentPhoto = currentPhoto,
+                            showParkCaption = settings.showParkCaption,
+                            isViewingPhoto = isViewingPhoto && !hasOverlay,
+                            onPhotoFocusChanged = viewModel::setViewingPhoto,
+                            onExitPhotoView = viewModel::exitPhotoView,
+                            onNextPhoto = viewModel::advancePhoto,
+                            onOpenSettings = viewModel::openSettings
+                        )
 
-            AppGrid(
-                apps = visibleApps,
-                buttonScale = settings.buttonScale,
-                tileStyle = settings.tileStyle,
-                showAppLabels = settings.showAppLabels,
-                movingPackageName = movingPackageName,
-                lastFocusedPackageName = lastFocusedPackageName,
-                focusRestoreTick = focusRestoreTick,
-                onAppFocused = viewModel::onAppFocused,
-                onAppClick = { app -> viewModel.launchApp(context, app) },
-                onAppLongClick = { app -> viewModel.openContextMenu(app) },
-                onMoveApp = viewModel::moveApp,
-                onFinishMoveMode = viewModel::finishMoveMode,
-                modifier = Modifier
-                    .weight(1f)
-                    .alpha(gridAlpha)
-            )
+                        AppGrid(
+                            apps = visibleApps,
+                            buttonScale = settings.buttonScale,
+                            tileStyle = settings.tileStyle,
+                            showAppLabels = settings.showAppLabels,
+                            movingPackageName = movingPackageName,
+                            lastFocusedPackageName = lastFocusedPackageName,
+                            focusRestoreTick = focusRestoreTick,
+                            onAppFocused = viewModel::onAppFocused,
+                            onAppClick = { app -> viewModel.onAppTileClicked(context, app) },
+                            onAppLongClick = { app -> viewModel.openContextMenu(app) },
+                            onMoveApp = viewModel::moveApp,
+                            onFinishMoveMode = viewModel::finishMoveMode,
+                            modifier = Modifier
+                                .weight(1f)
+                                .alpha(gridAlpha)
+                        )
+                    }
+                }
+            }
         }
 
         // 3. Floating hint pill when actively moving a tile with the D-pad
