@@ -56,6 +56,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsDrawer(
     settings: LauncherSettings,
+    overrideServiceActive: Boolean,
     onDecreaseSize: () -> Unit,
     onIncreaseSize: () -> Unit,
     onToggleTileStyle: () -> Unit,
@@ -70,6 +71,8 @@ fun SettingsDrawer(
     onNextPhoto: () -> Unit,
     onOpenManageApps: () -> Unit,
     onResetOrder: () -> Unit,
+    onToggleOverrideLauncher: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onOpenDefaultHome: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -223,6 +226,26 @@ fun SettingsDrawer(
 
                 Spacer(modifier = Modifier.height(8.dp))
                 SectionHeader("LAUNCHER")
+
+                val overrideStatus = when {
+                    settings.overrideStockLauncher && overrideServiceActive -> "Active"
+                    settings.overrideStockLauncher && !overrideServiceActive -> "Enable Service"
+                    else -> "Off"
+                }
+                ToggleSettingRow(
+                    title = "Override Stock Launcher",
+                    valueText = overrideStatus,
+                    onClick = onToggleOverrideLauncher
+                )
+
+                if (settings.overrideStockLauncher && !overrideServiceActive) {
+                    ActionSettingRow(
+                        title = "Enable Accessibility Service",
+                        subtitle = "Turn on 'GTV Home Launcher Override' in Android TV Settings",
+                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        onClick = onOpenAccessibilitySettings
+                    )
+                }
 
                 ActionSettingRow(
                     title = "Set as Default Home Screen",

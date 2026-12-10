@@ -29,6 +29,7 @@ data class LauncherSettings(
     val showParkCaption: Boolean = true,
     val showAppLabels: Boolean = true,
     val streamingOnly: Boolean = false,
+    val overrideStockLauncher: Boolean = false,
     val hiddenPackages: Set<String> = emptySet(),
     val customOrder: List<String> = emptyList()
 )
@@ -44,6 +45,7 @@ class PreferencesManager(private val context: Context) {
         val SHOW_PARK_CAPTION = booleanPreferencesKey("show_park_caption")
         val SHOW_APP_LABELS = booleanPreferencesKey("show_app_labels")
         val STREAMING_ONLY = booleanPreferencesKey("streaming_only")
+        val OVERRIDE_STOCK_LAUNCHER = booleanPreferencesKey("override_stock_launcher")
         val HIDDEN_PACKAGES = stringSetPreferencesKey("hidden_packages")
         val CUSTOM_ORDER = stringPreferencesKey("custom_order")
     }
@@ -63,6 +65,7 @@ class PreferencesManager(private val context: Context) {
             showParkCaption = prefs[Keys.SHOW_PARK_CAPTION] ?: true,
             showAppLabels = prefs[Keys.SHOW_APP_LABELS] ?: true,
             streamingOnly = prefs[Keys.STREAMING_ONLY] ?: false,
+            overrideStockLauncher = prefs[Keys.OVERRIDE_STOCK_LAUNCHER] ?: false,
             hiddenPackages = prefs[Keys.HIDDEN_PACKAGES] ?: emptySet(),
             customOrder = customOrder
         )
@@ -99,6 +102,10 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun setStreamingOnly(enabled: Boolean) {
         context.dataStore.edit { it[Keys.STREAMING_ONLY] = enabled }
+    }
+
+    suspend fun setOverrideStockLauncher(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.OVERRIDE_STOCK_LAUNCHER] = enabled }
     }
 
     suspend fun setAppHidden(packageName: String, hidden: Boolean) {

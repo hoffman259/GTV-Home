@@ -16,6 +16,7 @@ import com.gtvhome.launcher.data.NationalParkPhoto
 import com.gtvhome.launcher.data.NationalParkPhotos
 import com.gtvhome.launcher.data.PreferencesManager
 import com.gtvhome.launcher.data.TileStyle
+import com.gtvhome.launcher.service.LauncherOverrideService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,6 +91,18 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
     private val _contextMenuApp = MutableStateFlow<AppInfo?>(null)
     val contextMenuApp: StateFlow<AppInfo?> = _contextMenuApp.asStateFlow()
 
+    private val _movingPackageName = MutableStateFlow<String?>(null)
+    val movingPackageName: StateFlow<String?> = _movingPackageName.asStateFlow()
+
+    private val _lastFocusedPackageName = MutableStateFlow<String?>(null)
+    val lastFocusedPackageName: StateFlow<String?> = _lastFocusedPackageName.asStateFlow()
+
+    private val _focusRestoreTick = MutableStateFlow(0)
+    val focusRestoreTick: StateFlow<Int> = _focusRestoreTick.asStateFlow()
+
+    private val _overrideServiceActive = MutableStateFlow(false)
+    val overrideServiceActive: StateFlow<Boolean> = _overrideServiceActive.asStateFlow()
+
     private var slideshowJob: Job? = null
 
     private val packageReceiver = object : BroadcastReceiver() {
@@ -100,9 +113,11 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         refreshApps()
+        refreshSystemStatus()
         registerPackageReceiver()
         observeShuffleSetting()
         observeSlideshowInterval()
+        observeOverrideSetting()
     }
 
     private fun registerPackageReceiver() {
@@ -124,6 +139,21 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
     fun refreshApps() {
         viewModelScope.launch {
             _allApps.value = appRepository.loadInstalledApps()
+        }
+    }
+
+    fun refreshSystemStatus() {
+        val app = getApplication<Application>()
+        _overrideServiceActive.value = LauncherOverrideService.isAccessibilityServiceEnabled(app)
+    }
+
+    private fun observeOverrideSetting() {
+        viewModelScope.launch {
+            settings.map { it.overrideStockLauncher }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    LauncherOverrideService.setOverrideEnabled(getApplication(), enabled)
+                }
         }
     }
 
@@ -166,11 +196,6 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
 
     fun advancePhoto() {
         _photoIndex.value = (_photoIndex.value + 1).mod(playlist.size)
-        restartSlideshowTimer(settings.value.slideshowIntervalSeconds)
-    }
-
-    fun previousPhoto() {
-        _photoIndex.value = (_photoIndex.value - 1).mod(playlist.size)
         restartSlideshowTimer(settings.value.slideshowIntervalSeconds)
     }
 
@@ -243,8 +268,45 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { prefsManager.setStreamingOnly(enabled) }
     }
 
+    fun toggleOverrideStockLauncher(context: Context) {
+        viewModelScope.launch {
+            val newEnabled = !settings.value.overrideStockLauncher
+            LauncherOverrideService.setOverrideEnabled(context, newEnabled)
+            prefsManager.setOverrideStockLauncher(newEnabled)
+            refreshSystemStatus()
+            if (newEnabled && !LauncherOverrideService.isAccessibilityServiceEnabled(context)) {
+                openAccessibilitySettings(context)
+            }
+        }
+    }
+
+    fun openAccessibilitySettings(context: Context) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            openDefaultHomeSettings(context)
+        }
+    }
+
     fun setAppHidden(packageName: String, hidden: Boolean) {
         viewModelScope.launch { prefsManager.setAppHidden(packageName, hidden) }
+    }
+
+    fun startMoveMode(packageName: String) {
+        _contextMenuApp.value = null
+        _showSettings.value = false
+        _showManageApps.value = false
+        _lastFocusedPackageName.value = packageName
+        _movingPackageName.value = packageName
+        requestRestoreFocus()
+    }
+
+    fun finishMoveMode() {
+        _movingPackageName.value = null
+        requestRestoreFocus()
     }
 
     fun moveApp(packageName: String, delta: Int) {
@@ -264,14 +326,27 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { prefsManager.setCustomOrder(emptyList()) }
     }
 
+    fun onAppFocused(packageName: String) {
+        _lastFocusedPackageName.value = packageName
+    }
+
+    fun requestRestoreFocus() {
+        if (!_showSettings.value && !_showManageApps.value && _contextMenuApp.value == null) {
+            _focusRestoreTick.value = _focusRestoreTick.value + 1
+        }
+    }
+
     fun openSettings() {
+        _movingPackageName.value = null
         _contextMenuApp.value = null
         _showManageApps.value = false
+        refreshSystemStatus()
         _showSettings.value = true
     }
 
     fun closeSettings() {
         _showSettings.value = false
+        requestRestoreFocus()
     }
 
     fun openManageApps() {
@@ -282,17 +357,22 @@ class GtvHomeViewModel(application: Application) : AndroidViewModel(application)
 
     fun closeManageApps() {
         _showManageApps.value = false
+        requestRestoreFocus()
     }
 
     fun openContextMenu(app: AppInfo) {
+        _movingPackageName.value = null
+        _lastFocusedPackageName.value = app.packageName
         _contextMenuApp.value = app
     }
 
     fun closeContextMenu() {
         _contextMenuApp.value = null
+        requestRestoreFocus()
     }
 
     fun launchApp(context: Context, app: AppInfo) {
+        _lastFocusedPackageName.value = app.packageName
         runCatching {
             val intent = Intent(app.launchIntent).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

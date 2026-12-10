@@ -32,6 +32,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         hideSystemBars()
         viewModel.refreshApps()
+        viewModel.refreshSystemStatus()
+        viewModel.requestRestoreFocus()
     }
 
     private fun hideSystemBars() {

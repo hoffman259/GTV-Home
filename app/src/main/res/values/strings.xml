@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">GTV Home</string>
+    <string name="accessibility_service_label">GTV Home Launcher Override</string>
+    <string name="accessibility_service_description">Allows GTV Home to replace the stock Google TV home screen when pressing the Home button, without interfering with screensavers or other apps.</string>
 </resources>

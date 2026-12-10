@@ -11,21 +11,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -40,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,16 +41,11 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 
 @Composable
 fun TopBar(
     currentPhoto: NationalParkPhoto,
     showParkCaption: Boolean,
-    buttonScale: Float,
-    onDecreaseSize: () -> Unit,
-    onIncreaseSize: () -> Unit,
-    onNextPhoto: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -75,22 +61,12 @@ fun TopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 44.dp, vertical = 26.dp),
+            .padding(horizontal = 44.dp, vertical = 22.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: Minimal brand & National Park location caption
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = "GTV Home",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.5.sp
-            )
+        // Left: Optional subtle National Park location caption
+        Box(modifier = Modifier.weight(1f)) {
             if (showParkCaption) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -99,12 +75,12 @@ fun TopBar(
                     Icon(
                         imageVector = Icons.Rounded.Place,
                         contentDescription = null,
-                        tint = Color(0xFF7DD3FC),
-                        modifier = Modifier.size(16.dp)
+                        tint = Color(0xFF7DD3FC).copy(alpha = 0.85f),
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = currentPhoto.caption,
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = Color.White.copy(alpha = 0.72f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Normal,
                         maxLines = 1,
@@ -114,96 +90,50 @@ fun TopBar(
             }
         }
 
-        // Right: Quick button size stepper, next scenery photo, settings, clock
+        // Right: Minimal Clock + subtle Settings gear
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Quick live button size control (< 100% >)
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color.Black.copy(alpha = 0.42f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                TopBarIconButton(
-                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    contentDescription = "Smaller buttons",
-                    onClick = onDecreaseSize,
-                    sizeDp = 32
-                )
-                Text(
-                    text = "${(buttonScale * 100).roundToInt()}%",
-                    color = Color.White.copy(alpha = 0.92f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-                TopBarIconButton(
-                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "Larger buttons",
-                    onClick = onIncreaseSize,
-                    sizeDp = 32
-                )
-            }
-
-            TopBarIconButton(
-                icon = Icons.Rounded.Refresh,
-                contentDescription = "Next National Park photo",
-                onClick = onNextPhoto
-            )
-
-            TopBarIconButton(
-                icon = Icons.Rounded.Settings,
-                contentDescription = "Settings",
-                onClick = onOpenSettings
-            )
-
-            Spacer(modifier = Modifier.width(6.dp))
-
             Text(
                 text = clockText,
-                color = Color.White,
+                color = Color.White.copy(alpha = 0.92f),
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Light,
                 letterSpacing = 0.5.sp
             )
+
+            SettingsGearButton(onClick = onOpenSettings)
         }
     }
 }
 
 @Composable
-private fun TopBarIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    sizeDp: Int = 40
+private fun SettingsGearButton(
+    onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (isFocused) 1.14f else 1f, label = "topbar_btn_scale")
+    val scale by animateFloatAsState(if (isFocused) 1.15f else 1f, label = "settings_gear_scale")
     val bgColor by animateColorAsState(
-        if (isFocused) Color.White else Color.Black.copy(alpha = 0.42f),
-        label = "topbar_btn_bg"
+        if (isFocused) Color.White else Color.Black.copy(alpha = 0.28f),
+        label = "settings_gear_bg"
     )
     val iconColor by animateColorAsState(
-        if (isFocused) Color(0xFF0F172A) else Color.White.copy(alpha = 0.92f),
-        label = "topbar_btn_icon"
+        if (isFocused) Color(0xFF0F172A) else Color.White.copy(alpha = 0.72f),
+        label = "settings_gear_icon"
     )
 
     Box(
         modifier = Modifier
             .scale(scale)
-            .size(sizeDp.dp)
+            .size(38.dp)
             .clip(CircleShape)
             .background(bgColor)
             .border(
                 border = BorderStroke(
                     width = if (isFocused) 2.dp else 1.dp,
-                    color = if (isFocused) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.18f)
+                    color = if (isFocused) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.14f)
                 ),
                 shape = CircleShape
             )
@@ -212,10 +142,10 @@ private fun TopBarIconButton(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
+            imageVector = Icons.Rounded.Settings,
+            contentDescription = "Settings",
             tint = iconColor,
-            modifier = Modifier.size((sizeDp * 0.54f).dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }

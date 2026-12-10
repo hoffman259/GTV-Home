@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
@@ -48,8 +47,7 @@ import com.gtvhome.launcher.data.AppInfo
 fun AppContextDialog(
     app: AppInfo,
     onOpen: () -> Unit,
-    onMoveLeft: () -> Unit,
-    onMoveRight: () -> Unit,
+    onStartMove: () -> Unit,
     onHide: () -> Unit,
     onAppInfo: () -> Unit,
     onDismiss: () -> Unit
@@ -108,14 +106,9 @@ fun AppContextDialog(
                 modifier = Modifier.focusRequester(firstFocus)
             )
             DialogMenuItem(
-                label = "Move Earlier",
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                onClick = onMoveLeft
-            )
-            DialogMenuItem(
-                label = "Move Later",
+                label = "Move Tile (D-Pad)",
                 icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                onClick = onMoveRight
+                onClick = onStartMove
             )
             DialogMenuItem(
                 label = "Hide from Home Screen",

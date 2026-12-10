@@ -7,14 +7,25 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -30,10 +41,15 @@ fun GtvHomeScreen(
     val showSettings by viewModel.showSettings.collectAsStateWithLifecycle()
     val showManageApps by viewModel.showManageApps.collectAsStateWithLifecycle()
     val contextMenuApp by viewModel.contextMenuApp.collectAsStateWithLifecycle()
+    val movingPackageName by viewModel.movingPackageName.collectAsStateWithLifecycle()
+    val lastFocusedPackageName by viewModel.lastFocusedPackageName.collectAsStateWithLifecycle()
+    val focusRestoreTick by viewModel.focusRestoreTick.collectAsStateWithLifecycle()
+    val overrideServiceActive by viewModel.overrideServiceActive.collectAsStateWithLifecycle()
 
-    // Always intercept Back on the Home launcher: close overlays if open, otherwise stay on Home
+    // Always intercept Back on the Home launcher: exit Move Mode or close overlays, otherwise stay on Home
     BackHandler(enabled = true) {
         when {
+            movingPackageName != null -> viewModel.finishMoveMode()
             contextMenuApp != null -> viewModel.closeContextMenu()
             showManageApps -> viewModel.closeManageApps()
             showSettings -> viewModel.closeSettings()
@@ -61,15 +77,11 @@ fun GtvHomeScreen(
             dimPercent = settings.backgroundDimPercent
         )
 
-        // 2. Foreground: Minimal Top Bar + Wrapping, Scrollable Streaming App Grid
+        // 2. Foreground: Ultra-minimal Top Bar + Wrapping, Scrollable App Grid
         Column(modifier = Modifier.fillMaxSize()) {
             TopBar(
                 currentPhoto = currentPhoto,
                 showParkCaption = settings.showParkCaption,
-                buttonScale = settings.buttonScale,
-                onDecreaseSize = viewModel::decreaseButtonSize,
-                onIncreaseSize = viewModel::increaseButtonSize,
-                onNextPhoto = viewModel::advancePhoto,
                 onOpenSettings = viewModel::openSettings
             )
 
@@ -78,13 +90,45 @@ fun GtvHomeScreen(
                 buttonScale = settings.buttonScale,
                 tileStyle = settings.tileStyle,
                 showAppLabels = settings.showAppLabels,
+                movingPackageName = movingPackageName,
+                lastFocusedPackageName = lastFocusedPackageName,
+                focusRestoreTick = focusRestoreTick,
+                onAppFocused = viewModel::onAppFocused,
                 onAppClick = { app -> viewModel.launchApp(context, app) },
                 onAppLongClick = { app -> viewModel.openContextMenu(app) },
+                onMoveApp = viewModel::moveApp,
+                onFinishMoveMode = viewModel::finishMoveMode,
                 modifier = Modifier.weight(1f)
             )
         }
 
-        // 3. Projectivy-style translucent right-side Settings Drawer
+        // 3. Floating hint pill when actively moving a tile with the D-pad
+        val movingAppLabel = visibleApps.firstOrNull { it.packageName == movingPackageName }?.label
+        AnimatedVisibility(
+            visible = movingPackageName != null && movingAppLabel != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 26.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xE60F172A))
+                    .border(1.5.dp, Color(0xFF38BDF8), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "Moving ${movingAppLabel.orEmpty()}  •  Use ◀ ▶ ▲ ▼ to position  •  Press OK or Back when done",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // 4. Projectivy-style translucent right-side Settings Drawer
         AnimatedVisibility(
             visible = showSettings,
             enter = fadeIn() + slideInHorizontally(initialOffsetX = { it / 2 }),
@@ -92,6 +136,7 @@ fun GtvHomeScreen(
         ) {
             SettingsDrawer(
                 settings = settings,
+                overrideServiceActive = overrideServiceActive,
                 onDecreaseSize = viewModel::decreaseButtonSize,
                 onIncreaseSize = viewModel::increaseButtonSize,
                 onToggleTileStyle = viewModel::toggleTileStyle,
@@ -106,12 +151,14 @@ fun GtvHomeScreen(
                 onNextPhoto = viewModel::advancePhoto,
                 onOpenManageApps = viewModel::openManageApps,
                 onResetOrder = viewModel::resetAppOrder,
+                onToggleOverrideLauncher = { viewModel.toggleOverrideStockLauncher(context) },
+                onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings(context) },
                 onOpenDefaultHome = { viewModel.openDefaultHomeSettings(context) },
                 onClose = viewModel::closeSettings
             )
         }
 
-        // 4. Show / Hide Apps Manager Dialog
+        // 5. Show / Hide Apps Manager Dialog
         AnimatedVisibility(
             visible = showManageApps,
             enter = fadeIn(),
@@ -125,7 +172,7 @@ fun GtvHomeScreen(
             )
         }
 
-        // 5. Long-press App Context Menu
+        // 6. Long-press App Context Menu
         val activeMenuApp = contextMenuApp
         AnimatedVisibility(
             visible = activeMenuApp != null,
@@ -136,8 +183,7 @@ fun GtvHomeScreen(
                 AppContextDialog(
                     app = activeMenuApp,
                     onOpen = { viewModel.launchApp(context, activeMenuApp) },
-                    onMoveLeft = { viewModel.moveApp(activeMenuApp.packageName, -1) },
-                    onMoveRight = { viewModel.moveApp(activeMenuApp.packageName, +1) },
+                    onStartMove = { viewModel.startMoveMode(activeMenuApp.packageName) },
                     onHide = { viewModel.setAppHidden(activeMenuApp.packageName, true) },
                     onAppInfo = { viewModel.openAppInfo(context, activeMenuApp.packageName) },
                     onDismiss = viewModel::closeContextMenu
